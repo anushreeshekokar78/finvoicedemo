@@ -9,7 +9,12 @@ from .views import (
     AccountViewSet,
     AnalyticsViewSet,
     voice_ingest,
-    analytics_summary,
+    transaction_summary
+)
+from rest_framework_simplejwt.views import (
+    TokenObtainPairView,
+    TokenRefreshView,
+    TokenVerifyView,
 )
 from rest_framework import permissions, status, viewsets
 router = DefaultRouter()
@@ -27,12 +32,17 @@ router.register(r"analytics", AnalyticsViewSet, basename="analytics")
 
 
 urlpatterns = [
+    path("token/", TokenObtainPairView.as_view(), name="token_obtain_pair"),
+    path("token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
+    #path("token/verify/", TokenVerifyView.as_view(), name="token_verify"),
     path("", include(router.urls)),
     #path("api/", include(router.urls)),  
     path("voice/ingest/", voice_ingest, name="voice-ingest"),
-    path("analytics/summary/", analytics_summary, name="analytics-summary"),
+    path("api/transactions/summary/", transaction_summary, name="transaction-summary"),
+    #path("analytics/summary/", analytics_summary, name="analytics-summary"),
     #path("api/", include(router.urls)),   # ✅ prefix all APIs with /api/
     #path("", include(router.urls)),
+    
 ]
 
 

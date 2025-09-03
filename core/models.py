@@ -7,6 +7,11 @@ from django.dispatch import receiver
 class Category(models.Model):
     name = models.CharField(max_length=50)   # Food, Travel, Bills, Income, Other
     emoji = models.CharField(max_length=4, blank=True, default="")
+    
+    user = models.ForeignKey(User, on_delete=models.CASCADE)
+
+    def __str__(self):
+        return f"{self.name} ({self.user.username})"
 
 
 class Account(models.Model):

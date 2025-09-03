@@ -9,15 +9,26 @@ from .models import Transaction
 from rest_framework import viewsets
 from django_filters.rest_framework import DjangoFilterBackend 
 from rest_framework.permissions import IsAuthenticated
+from django.db.models.functions import TruncMonth
 
 
 import re
 
 # ---------- CATEGORY ----------
 class CategoryViewSet(viewsets.ModelViewSet):
-    queryset = Category.objects.all().order_by("name")
     serializer_class = CategorySerializer
     permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        # Only return categories for the logged-in user
+        return Category.objects.filter(user=self.request.user).order_by("name")
+
+    def perform_create(self, serializer):
+        # Automatically assign category to the logged-in user
+        serializer.save(user=self.request.user)
+    
+
+
 
 
 # ---------- TRANSACTION ----------
@@ -115,7 +126,7 @@ def voice_ingest(request):
 from django.db.models import Sum 
 
 
-@api_view(["GET"])
+@api_view(["GET", "POST"])
 @permission_classes([IsAuthenticated])
 def analytics_summary(request):
     user = request.user
@@ -227,18 +238,81 @@ class AnalyticsViewSet(viewsets.ViewSet):
         }) 
     
 
+    # ---------- DETAILED TRANSACTION SUMMARY ----------
+    
+@api_view(["GET", "POST"])
 
+@permission_classes([permissions.IsAuthenticated])
+def transaction_summary(request):
+    user = request.user  # ✅ fix: use request.user
 
+    # 1. Overall Totals
+    totals = Transaction.objects.filter(user=user).aggregate(
+        total_income=Sum("amount", filter=Q(type="income")),
+        total_expense=Sum("amount", filter=Q(type="expense")),
+    )
+    balance = (totals["total_income"] or 0) - (totals["total_expense"] or 0)
 
+    # 2. Monthly Breakdown
+    monthly = (
+        Transaction.objects.filter(user=user)
+        .annotate(month=TruncMonth("date"))
+        .values("month", "type")
+        .annotate(total=Sum("amount"))
+        .order_by("month")
+    )
 
+    monthly_data = {}
+    for entry in monthly:
+        month_str = entry["month"].strftime("%Y-%m")
+        if month_str not in monthly_data:
+            monthly_data[month_str] = {"income": 0, "expense": 0}
+        monthly_data[month_str][entry["type"]] = float(entry["total"])
 
+    # 3. Category Breakdown (split income/expense)
+    category_data = (
+        Transaction.objects.filter(user=user)
+        .values("category__name", "type")
+        .annotate(total=Sum("amount"))
+        .order_by("category__name")
+    )
 
+    categories = {}
+    for entry in category_data:
+        cat = entry["category__name"] or "Uncategorized"
+        if cat not in categories:
+            categories[cat] = {"income": 0, "expense": 0}
+        categories[cat][entry["type"]] = float(entry["total"])
 
+    # 4. Trend Data (cumulative balance over time)
+    transactions = (
+        Transaction.objects.filter(user=user)
+        .order_by("date")
+        .values("date", "type", "amount")
+    )
 
+    trend_data = []
+    running_balance = 0
+    for tx in transactions:
+        if tx["type"] == "income":
+            running_balance += tx["amount"]
+        else:
+            running_balance -= tx["amount"]
+        trend_data.append(
+            {"date": tx["date"].strftime("%Y-%m-%d"), "balance": running_balance}
+        )
 
-
-
-
-
-
-
+    # ✅ Final response
+    return Response(
+        {
+            "totals": {
+                "income": float(totals["total_income"] or 0),
+                "expense": float(totals["total_expense"] or 0),
+                "balance": float(balance),
+            },
+            "monthly": monthly_data,
+            "categories": categories,
+            "trend": trend_data,
+        },
+        status=status.HTTP_200_OK,
+    )
